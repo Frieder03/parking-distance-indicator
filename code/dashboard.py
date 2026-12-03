@@ -6,7 +6,7 @@ Run:   python3 dashboard.py
 Open:  http://<ip-of-this-computer>:5001
 
 REST API
-  GET /api/status     latest measurement and whether the Pi is online
+  GET /api/status     latest distances (rear, left, right), parking check, online state
   GET /api/settings   active thresholds and buzzer state
   PUT /api/settings   change them, e.g. {"red_below_cm": 12}
 """
@@ -18,6 +18,7 @@ import paho.mqtt.client as mqtt
 from flask import Flask, jsonify, render_template, request
 
 import config
+import parking
 import settings
 
 app = Flask(__name__)
@@ -87,11 +88,17 @@ def index():
 @app.get("/api/status")
 def get_status():
     status, online = _snapshot()
+    current = status if online else {}
     return jsonify({
         "device_online": online,
         "broker_connected": mqtt_client.is_connected(),
-        "distance_cm": status.get("distance_cm") if online else None,
-        "level": status.get("level") if online else None,
+        "distance_cm": current.get("distance_cm"),   # rear sensor
+        "left_cm": current.get("left_cm"),
+        "right_cm": current.get("right_cm"),
+        "level": current.get("level"),
+        "parked": current.get("parked", False),
+        "hints": current.get("hints", []),
+        "limits": {**parking.limits(), **{key: status[key] for key in parking.limits() if key in status}},
         "settings": _active_settings(status),
     })
 

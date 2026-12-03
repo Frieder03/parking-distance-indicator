@@ -46,12 +46,21 @@ class MqttLink:
             return
         self._on_settings(data)
 
-    def publish_status(self, distance_cm, level, current_settings):
-        """Send one measurement. Nothing happens while the broker is unreachable."""
+    def publish_status(self, distances, level, parking_state, current_settings):
+        """Send one measurement. Nothing happens while the broker is unreachable.
+
+        distances: {"rear": cm, "left": cm, "right": cm}, None where there is no reading.
+        """
+        def rounded(value):
+            return None if value is None else round(value, 1)
+
         payload = {
             "time": time.time(),
-            "distance_cm": None if distance_cm is None else round(distance_cm, 1),
+            "distance_cm": rounded(distances["rear"]),
+            "left_cm": rounded(distances["left"]),
+            "right_cm": rounded(distances["right"]),
             "level": level,
+            **parking_state,
             **current_settings,
         }
         self.client.publish(config.TOPIC_STATUS, json.dumps(payload), qos=0)

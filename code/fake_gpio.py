@@ -1,8 +1,12 @@
 """Stand-in for RPi.GPIO so the program also runs without a Raspberry Pi.
 
-It imitates the ultrasonic sensor: an obstacle moves from 60 cm to 4 cm and
-back every 20 seconds. Every 25 seconds there is no echo for 3 seconds.
+It imitates the three ultrasonic sensors while a car reverses into a bay:
+- rear: the obstacle moves from 60 cm to 4 cm and back every 20 seconds.
+  Every 25 seconds there is no echo for 3 seconds.
+- left and right: nothing in range while the rear is farther than 40 cm.
+  Inside the bay the car sways between the two sides (left + right = 20 cm).
 """
+import math
 import time
 
 import config
@@ -15,16 +19,22 @@ HIGH = 1
 
 pin_states = {}
 _started = time.perf_counter()
-_echo_start = 0.0
-_echo_end = 0.0
+_sensor_of_trig = {trig: (name, echo) for name, (trig, echo) in config.SENSORS.items()}
+_echo_windows = {}   # ECHO pin -> (start, end) of the simulated echo pulse
 
 
-def _simulated_distance():
+def _simulated_distances():
     elapsed = time.perf_counter() - _started
-    if elapsed % 25 > 22:
-        return None
     phase = abs(elapsed % 20 - 10) / 10   # 1 -> 0 -> 1
-    return 4 + phase * 56
+    rear = 4 + phase * 56
+    if rear > 40:
+        left = right = None
+    else:
+        left = 10 + 7 * math.sin(elapsed * 2 * math.pi / 9)
+        right = 20 - left
+    if elapsed % 25 > 22:
+        rear = None
+    return {"rear": rear, "left": left, "right": right}
 
 
 def setwarnings(_flag):
@@ -40,24 +50,26 @@ def setup(pin, _direction, initial=LOW):
 
 
 def output(pin, value):
-    global _echo_start, _echo_end
     falling = pin_states.get(pin) == HIGH and value == LOW
     pin_states[pin] = value
-    if pin == config.PIN_TRIG and falling:
-        distance = _simulated_distance()
+    if falling and pin in _sensor_of_trig:
+        name, echo = _sensor_of_trig[pin]
+        distance = _simulated_distances().get(name)
         if distance is not None:
-            _echo_start = time.perf_counter() + 0.0005
-            _echo_end = _echo_start + 2 * distance / config.SPEED_OF_SOUND_CM_S
+            start = time.perf_counter() + 0.0005
+            _echo_windows[echo] = (start, start + 2 * distance / config.SPEED_OF_SOUND_CM_S)
 
 
 def input(pin):   # same name as in RPi.GPIO
-    if pin == config.PIN_ECHO:
-        return HIGH if _echo_start <= time.perf_counter() < _echo_end else LOW
+    if pin in _echo_windows:
+        start, end = _echo_windows[pin]
+        return HIGH if start <= time.perf_counter() < end else LOW
     return pin_states.get(pin, LOW)
 
 
 def cleanup():
     pin_states.clear()
+    _echo_windows.clear()
 
 
 class PWM:

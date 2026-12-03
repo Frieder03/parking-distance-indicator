@@ -2,10 +2,11 @@
 
 Semester project for *Practical IoT with Raspberry Pi*, Universidad Politécnica de Madrid (ETSIDI).
 
-A Raspberry Pi measures the distance to an obstacle with an ultrasonic sensor and
-warns with three LEDs (green, yellow, red) and a buzzer that beeps faster as the
-obstacle gets closer. Every measurement is sent over **MQTT** to a **Flask** web
-dashboard, which shows a car reversing into a parking bay in real time. Warning
+A Raspberry Pi measures the distances behind, left and right of a car with three
+ultrasonic sensors. The rear sensor warns with three LEDs (green, yellow, red) and a
+buzzer that beeps faster as the obstacle gets closer. Every measurement is sent over
+**MQTT** to a **Flask** web dashboard, which shows the car from above with all three
+distances and whether it is parked. Warning
 thresholds and the buzzer can be changed in the browser through a **REST API**.
 
 ```

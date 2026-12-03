@@ -5,9 +5,16 @@ import os
 PIN_LED_GREEN = 17
 PIN_LED_YELLOW = 27
 PIN_LED_RED = 22
-PIN_TRIG = 23
-PIN_ECHO = 24
 PIN_BUZZER = 19
+
+# Ultrasonic sensors: name -> (TRIG pin, ECHO pin).
+# Only "rear" controls the LEDs and the buzzer. "left" and "right" are only
+# used for the parking check on the dashboard.
+SENSORS = {
+    "rear": (23, 24),
+    "left": (5, 6),
+    "right": (16, 20),
+}
 
 # Buzzer
 BUZZER_TYPE = "active"      # "active": beeps on its own; "passive": needs a tone (PWM)
@@ -27,7 +34,11 @@ MIN_DISTANCE_CM = 2           # readings outside this range are invalid
 MAX_DISTANCE_CM = 400
 ECHO_TIMEOUT_S = 0.05         # give up if the echo takes longer than this
 PAUSE_BETWEEN_PINGS_S = 0.06  # lets old echoes fade away
-READINGS_PER_MEASUREMENT = 3  # the median of these is used
+MEDIAN_OF_LAST = 3            # each sensor uses the median of its last readings
+
+# Parking check (dashboard only)
+PARKED_BELOW_CM = 20   # the car counts as parked when the rear distance is below this
+SIDE_MIN_CM = 5        # a side distance below this is "too close"
 
 # Communication (MQTT). Override with e.g.  MQTT_BROKER=192.168.1.20 python3 main.py
 MQTT_BROKER = os.environ.get("MQTT_BROKER", "test.mosquitto.org")

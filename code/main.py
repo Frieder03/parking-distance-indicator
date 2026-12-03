@@ -1,14 +1,21 @@
-"""Parking distance indicator: one sensor, three LEDs, a buzzer and MQTT.
+"""Parking distance indicator: three sensors, three LEDs, a buzzer and MQTT.
+
+The rear sensor controls the LEDs and the buzzer. The left and right sensors
+are only sent to the dashboard, which shows whether the car is parked.
 
 Run:             python3 main.py
 Without a Pi:    python3 main.py --simulate
 Without MQTT:    python3 main.py --offline
 Stop:            Ctrl+C
 """
+import itertools
 import sys
+import time
 
+import config
 import hardware
 import leds
+import parking
 import sensor
 import settings
 from buzzer import Buzzer
@@ -36,22 +43,44 @@ def connect_mqtt(buzzer):
     return MqttLink(on_settings)
 
 
+def measure(smoothers, names):
+    """Ping the sensors one after the other, so their echoes do not interfere."""
+    for name in names:
+        smoothers[name].add(sensor.read_once(name))
+        time.sleep(config.PAUSE_BETWEEN_PINGS_S)
+
+
+def text(distance_cm):
+    return "   -    " if distance_cm is None else f"{distance_cm:5.1f} cm"
+
+
 def main():
     hardware.setup()
     buzzer = Buzzer()
     link = connect_mqtt(buzzer)
+    smoothers = {name: sensor.Smoother() for name in config.SENSORS}
+    next_side = itertools.cycle(("left", "right"))
     try:
         while True:
-            distance = sensor.read_distance()
-            level = leds.warning_level(distance)
+            # The rear sensor is read in every round, the side sensors take turns,
+            # so the LEDs and the buzzer still react quickly.
+            measure(smoothers, ("rear", next(next_side)))
+            distances = {name: smoother.value() for name, smoother in smoothers.items()}
+
+            rear = distances["rear"]
+            level = leds.warning_level(rear)
             leds.show(level)
-            buzzer.update(distance, level)
+            buzzer.update(rear, level)
+
+            state = parking.check(rear, distances["left"], distances["right"])
             if link is not None:
-                link.publish_status(distance, level, settings.current(buzzer.enabled))
-            if distance is None:
-                print("no valid reading")
-            else:
-                print(f"{distance:6.1f} cm  {level}")
+                link.publish_status(distances, level, {**state, **parking.limits()},
+                                    settings.current(buzzer.enabled))
+
+            parked = "PARKED" if state["parked"] else ""
+            print(f"rear {text(rear)}  left {text(distances['left'])}  "
+                  f"right {text(distances['right'])}  {level or '-':6} {parked:6} "
+                  f"{' '.join(state['hints'])}")
     except KeyboardInterrupt:
         print("\nStopped.")
     finally:

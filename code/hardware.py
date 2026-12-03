@@ -25,8 +25,9 @@ def setup():
     GPIO.setmode(GPIO.BCM)
     for pin in LED_PINS:
         GPIO.setup(pin, GPIO.OUT, initial=GPIO.LOW)
-    GPIO.setup(config.PIN_TRIG, GPIO.OUT, initial=GPIO.LOW)
-    GPIO.setup(config.PIN_ECHO, GPIO.IN)
+    for trig, echo in config.SENSORS.values():
+        GPIO.setup(trig, GPIO.OUT, initial=GPIO.LOW)
+        GPIO.setup(echo, GPIO.IN)
     buzzer_off = GPIO.HIGH if config.BUZZER_ACTIVE_LOW else GPIO.LOW
     GPIO.setup(config.PIN_BUZZER, GPIO.OUT, initial=buzzer_off)
     if SIMULATE:
