@@ -13,7 +13,7 @@ PIN_BUZZER = 19
 SENSORS = {
     "rear": (23, 24),
     "left": (5, 6),
-    "right": (16, 20),
+    "right": (12, 13),
 }
 
 # Buzzer

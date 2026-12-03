@@ -33,8 +33,8 @@ Pi (main.py) --MQTT--> broker --MQTT--> dashboard.py (Flask) --HTTP/REST--> brow
 | Rear sensor ECHO  | 24 | 18 |
 | Left sensor TRIG  | 5  | 29 |
 | Left sensor ECHO  | 6  | 31 |
-| Right sensor TRIG | 16 | 36 |
-| Right sensor ECHO | 20 | 38 |
+| Right sensor TRIG | 12 | 32 |
+| Right sensor ECHO | 13 | 33 |
 | Buzzer +   | 19         | 35           |
 | Buzzer -   | GND        | 39           |
 | VCC of all sensors | 5 V | 2 or 4 |
@@ -43,7 +43,7 @@ Pi (main.py) --MQTT--> broker --MQTT--> dashboard.py (Flask) --HTTP/REST--> brow
 - Put a resistor (220 to 330 ohm) in series with each LED.
 - **A 5 V sensor such as the HC-SR04 sends 5 V on ECHO, which can damage the Pi.**
   Every sensor needs its own voltage divider: ECHO - 1 kohm - GPIO - 2 kohm - GND
-  (GPIO24, GPIO6 and GPIO20).
+  (GPIO24, GPIO6 and GPIO13).
 - The sensors are pinged one after the other, so their echoes do not interfere.
   The rear sensor is read in every round, left and right take turns.
 - Buzzer: set `BUZZER_TYPE` in `config.py` to `"active"` (beeps by itself when
