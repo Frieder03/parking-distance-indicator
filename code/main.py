@@ -1,7 +1,8 @@
 """Parking distance indicator: three sensors, three LEDs, a buzzer and MQTT.
 
-The rear sensor controls the LEDs and the buzzer. The left and right sensors
-are only sent to the dashboard, which shows whether the car is parked.
+The rear sensor controls the LEDs. The buzzer warns about the closest obstacle
+in any of the three directions (rear, left, right). All distances are also sent
+to the dashboard, which shows whether the car is parked.
 
 Run:             python3 main.py
 Without a Pi:    python3 main.py --simulate
@@ -70,7 +71,10 @@ def main():
             rear = distances["rear"]
             level = leds.warning_level(rear)
             leds.show(level)
-            buzzer.update(rear, level)
+
+            # The buzzer beeps for the closest obstacle, whichever side it is on.
+            closest = min((d for d in distances.values() if d is not None), default=None)
+            buzzer.update(closest, leds.warning_level(closest))
 
             state = parking.check(rear, distances["left"], distances["right"])
             if link is not None:

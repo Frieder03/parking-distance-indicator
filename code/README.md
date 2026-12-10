@@ -2,12 +2,13 @@
 
 Three ultrasonic sensors (rear, left, right), three LEDs and a buzzer.
 
-- **Rear sensor:** controls the LEDs and the buzzer. The closer the obstacle, the
-  more urgent the LED: green, yellow, red. All LEDs are off when there is no valid
-  reading. The buzzer is silent in the green zone, beeps faster and faster in the
-  yellow zone and sounds continuously in the red zone.
-- **Left and right sensor:** only used for the dashboard. They show how far the
-  car is from obstacles at its sides.
+- **Rear sensor:** controls the LEDs. The closer the obstacle, the more urgent
+  the LED: green, yellow, red. All LEDs are off when there is no valid reading.
+- **Buzzer:** warns about the closest obstacle of all three sensors (rear, left,
+  right). It is silent in the green zone, beeps faster and faster in the yellow
+  zone and sounds continuously in the red zone.
+- **Left and right sensor:** feed the buzzer and the dashboard, which shows how
+  far the car is from obstacles at its sides.
 
 Every measurement is sent over **MQTT**. A **Flask** web dashboard receives it and
 shows the car from above with all three distances and whether it is parked.
