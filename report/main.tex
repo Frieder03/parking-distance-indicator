@@ -27,6 +27,7 @@
 \usepackage{xcolor}
 \usepackage{tikz}
 \usetikzlibrary{positioning,arrows.meta,fit}
+\usepackage[siunitx]{circuitikz}   % circuit diagram
 
 % ---------- Source code ----------
 \usepackage{listings}
@@ -71,7 +72,7 @@
   Felix Secherling\\
   Jarno Henrikus Piter van den Ouden\\
   Frieder Bunne}
-\newcommand{\submissiondate}{\todo{submission date: 17 December or January, not fixed yet}}
+\newcommand{\submissiondate}{17 December 2026}
 \newcommand{\repourl}{https://github.com/Frieder03/parking-distance-indicator}
 
 \hypersetup{pdftitle={\projecttitle}}
@@ -102,14 +103,17 @@
 \begin{abstract}
   Reversing into a parking space or garage is difficult because obstacles behind
   the car are hard to see. We built a parking distance indicator based on a
-  Raspberry Pi. An ultrasonic sensor measures the distance to the nearest
-  obstacle. Three LEDs show a green, yellow or red warning, and a buzzer beeps
-  faster as the obstacle gets closer. Every measurement is sent over MQTT to a
-  web dashboard built with Flask, which shows a car reversing into a parking bay
-  in real time. The user can change the warning thresholds and switch the buzzer
+  Raspberry Pi. Three ultrasonic sensors measure the distances behind the car
+  and on its left and right side. The rear distance controls three LEDs, which
+  show a green, yellow or red warning. A buzzer beeps faster as the closest
+  obstacle in any of the three directions gets closer. Every measurement is sent over MQTT to a web dashboard
+  built with Flask, which shows the car from above with all three distances and
+  whether it is parked. The user can change the warning thresholds and switch the buzzer
   on or off in the browser; the new settings reach the Raspberry Pi over MQTT.
-  Tests in simulation confirmed the complete chain from the sensor to the browser
-  and back. \todo{one sentence with the main hardware result, e.g.\ measured accuracy}
+  Tests in simulation confirmed the complete chain from the sensors to the browser
+  and back. On the real prototype, the sensors, the LEDs, the buzzer and the
+  dashboard worked together as intended; a systematic measurement of the sensor
+  accuracy is still open.
 \end{abstract}
 
 \tableofcontents
@@ -126,18 +130,22 @@ collisions during parking are common. Many newer cars have parking sensors, but
 older cars and many private garages do not. A simple device that warns the
 driver when an obstacle comes too close can prevent this damage.
 
-Our device can be mounted at the back wall of a garage or on the rear of a
-vehicle. It warns the driver locally with lights and sound, which works without
-any network. In addition, it is connected to the network: the distance can be
-watched remotely in a browser, for example by a person guiding the driver, and
-the warning thresholds can be adapted to the garage without changing the code.
+Our device is mounted on the vehicle: one sensor looks backwards and one to
+each side. It warns the driver locally with lights and sound, which works
+without any network. In addition, it is connected to the network: the distance can be
+watched remotely in a browser, for example by a person guiding the driver. The
+side distances show whether the car stands in the middle of the parking space,
+and the warning thresholds can be adapted to the garage without changing the code.
 
 \subsection{Objectives}
 The objective is to build a working prototype of a parking aid. It measures the
-distance to the nearest obstacle and warns the user in three levels: green,
-yellow and red. As the obstacle gets closer, the warning changes from green to
-yellow to red, and the buzzer beeps faster. The measurements are published over
-the network and shown on a web dashboard.
+distance to the nearest obstacle behind the car and warns the user in three
+levels: green, yellow and red. As the obstacle gets closer, the warning changes
+from green to yellow to red, and the buzzer beeps faster. Two further sensors
+measure the free space on the left and right side; the buzzer also warns when
+an obstacle on one of the sides comes too close. All measurements are
+published over the network and shown on a web dashboard, which also shows
+whether the car is parked.
 
 We set the following measurable goals:
 \begin{itemize}
@@ -150,16 +158,19 @@ We set the following measurable goals:
   \item A change of the settings in the browser takes effect on the Raspberry Pi
         within one second.
   \item If the Raspberry Pi stops, the dashboard shows this within a few seconds.
+  \item The three sensors never measure at the same time, so they do not
+        disturb each other.
 \end{itemize}
 
 \subsection{Scope}
-The prototype includes one ultrasonic sensor, three LEDs, a buzzer, the
-communication over MQTT and a web dashboard with a REST API. It is built on a
+The prototype includes three ultrasonic sensors (rear, left and right), three
+LEDs, a buzzer, the communication over MQTT and a web dashboard with a REST API. It is built on a
 breadboard and tested on a table, not mounted in a real car or garage.
 
-The following points are deliberately left out: several sensors for different
-zones behind the car, a weatherproof housing, and a secured network connection
-with user accounts and encryption. They are discussed as future work in
+Only the rear sensor controls the LEDs. The buzzer reacts to the closest
+obstacle seen by any of the three sensors. The following points are deliberately left out:
+sensors at the corners of the car, a weatherproof housing, and a secured network
+connection with user accounts and encryption. They are discussed as future work in
 \cref{sec:conclusion}.
 
 \subsection{Project Requirements}
@@ -174,12 +185,12 @@ with user accounts and encryption. They are discussed as future work in
     \toprule
     Requirement & Implementation & Details \\
     \midrule
-    Raspberry Pi            & Central controller \todo{model, e.g.\ Raspberry Pi 4 Model B} & \Cref{sec:components} \\
-    Sensors                 & Ultrasonic distance sensor & \Cref{sec:components} \\
+    Raspberry Pi            & Central controller (Raspberry Pi 4 Model B) & \Cref{sec:components} \\
+    Sensors                 & Three ultrasonic distance sensors (rear, left, right) & \Cref{sec:components} \\
     Actuators               & Buzzer (acoustic warning) and three LEDs (visual warning) & \Cref{sec:components} \\
     Communication protocols & MQTT between the Raspberry Pi and the dashboard; HTTP with a REST API between the dashboard and the browser & \Cref{sec:communication} \\
-    User interface          & Web dashboard with a live parking view and settings & \Cref{sec:webinterface} \\
-    Python 3                & All software: measurement, outputs, MQTT client and Flask dashboard & \Cref{sec:software} \\
+    User interface          & Web dashboard with the three distances, a view from above, the parking status and the settings & \Cref{sec:webinterface} \\
+    Python 3                & All software: measurement, outputs, parking check, MQTT client and Flask dashboard & \Cref{sec:software} \\
     \bottomrule
   \end{tabularx}
 \end{table}
@@ -189,9 +200,11 @@ with user accounts and encryption. They are discussed as future work in
 \label{sec:overview}
 
 \Cref{fig:architecture} shows the structure of the system. The Raspberry Pi
-reads the ultrasonic sensor and determines the warning level. It switches the
-matching LED and controls the buzzer. After every measurement it publishes the
-distance and the warning level to an MQTT broker. The dashboard subscribes to
+reads the three ultrasonic sensors one after the other. From the rear distance
+it determines the warning level and switches the matching LED; the buzzer
+follows the smallest of the three distances. From all three distances it checks whether the car is parked. After
+every measurement it publishes the distances, the warning level and the result
+of the parking check to an MQTT broker. The dashboard subscribes to
 these messages and serves a web page that shows them. When the user changes a
 setting in the browser, the dashboard publishes it over MQTT, and the Raspberry
 Pi applies it immediately.
@@ -210,7 +223,7 @@ Pi itself or on a laptop.
       lbl/.style={font=\footnotesize, align=center}
     ]
     \node[box=blue!8]   (pi)     {Raspberry Pi\\\texttt{main.py}};
-    \node[box, above=1.1cm of pi]               (sensor) {Ultrasonic sensor};
+    \node[box, above=1.1cm of pi]               (sensor) {3 ultrasonic sensors\\(rear, left, right)};
     \node[box, below=1.1cm of pi]               (out)    {3 LEDs + buzzer};
     \node[box=orange!10, right=1.6cm of pi]     (broker) {MQTT broker};
     \node[box=green!8, right=1.6cm of broker]   (dash)   {Dashboard\\\texttt{dashboard.py}\\(Flask)};
@@ -248,12 +261,12 @@ Pi itself or on a laptop.
     \toprule
     Component         & Quantity & Type       & Function \\
     \midrule
-    Raspberry Pi \todo{model} & 1 & Controller & Reads the sensor, controls the outputs, runs the MQTT client \\
-    Ultrasonic sensor HC-SR04 \todo{confirm model} & 1 & Sensor & Measures the distance to the nearest obstacle \\
+    Raspberry Pi 4 Model B & 1 & Controller & Reads the sensors, controls the outputs, runs the MQTT client \\
+    Ultrasonic sensor HC-SR04 & 3 & Sensor & Measure the distance behind the car and on its left and right side \\
     LED (green, yellow, red) & 3 & Actuator & Shows the warning level \\
-    Buzzer \todo{active or passive, model} & 1 & Actuator & Beeps faster as the distance decreases \\
-    Resistor 220 to \qty{330}{\ohm} \todo{exact value} & 3 & Passive & Limits the LED current \\
-    Resistors \qty{1}{\kilo\ohm} and \qty{2}{\kilo\ohm} & 1 each & Passive & Voltage divider for the ECHO signal \\
+    Active buzzer (two pins) & 1 & Actuator & Beeps faster as the closest obstacle comes closer \\
+    Resistor \qty{220}{\ohm} & 3 & Passive & Limits the LED current \\
+    Resistors \qty{1}{\kilo\ohm} and \qty{2}{\kilo\ohm} & 3 each & Passive & One voltage divider for the ECHO signal of each sensor \\
     CanaKit T-cobbler and breadboard & 1 & Wiring & Connects the GPIO header to the breadboard \\
     \bottomrule
   \end{tabularx}
@@ -276,20 +289,25 @@ header.
     Green LED   & 17  & 11 \\
     Yellow LED  & 27  & 13 \\
     Red LED     & 22  & 15 \\
-    Sensor TRIG & 23  & 16 \\
-    Sensor ECHO (through divider) & 24 & 18 \\
+    Rear sensor TRIG  & 23  & 16 \\
+    Rear sensor ECHO (through divider)  & 24 & 18 \\
+    Left sensor TRIG  & 5   & 29 \\
+    Left sensor ECHO (through divider)  & 6  & 31 \\
+    Right sensor TRIG & 12  & 32 \\
+    Right sensor ECHO (through divider) & 13 & 33 \\
     Buzzer $+$  & 19  & 35 \\
     Buzzer $-$  & GND & 39 \\
-    Sensor VCC  & \qty{5}{\volt} & 2 \\
-    Sensor GND  & GND & 6 \\
+    VCC of all sensors & \qty{5}{\volt} & 2, 4 \\
+    GND of all sensors & GND & e.g.\ 6, 30, 34 \\
     \bottomrule
   \end{tabular}
 \end{table}
 
 \paragraph{Voltage divider.} The HC-SR04 runs on \qty{5}{\volt} and drives its
 ECHO pin with \qty{5}{\volt}, but the GPIO inputs of the Raspberry Pi only
-tolerate \qty{3.3}{\volt}. A voltage divider with $R_1 = \qty{1}{\kilo\ohm}$ and
-$R_2 = \qty{2}{\kilo\ohm}$ reduces the signal:
+tolerate \qty{3.3}{\volt}. Each of the three sensors therefore has its own
+voltage divider with $R_1 = \qty{1}{\kilo\ohm}$ and $R_2 = \qty{2}{\kilo\ohm}$,
+which reduces the signal:
 \begin{equation}
   V_\text{GPIO} = V_\text{ECHO} \cdot \frac{R_2}{R_1 + R_2}
                = \qty{5}{\volt} \cdot \frac{\qty{2}{\kilo\ohm}}{\qty{3}{\kilo\ohm}}
@@ -298,22 +316,84 @@ $R_2 = \qty{2}{\kilo\ohm}$ reduces the signal:
 \end{equation}
 
 \paragraph{LED resistors.} Each LED has a series resistor. With a forward voltage
-of about \qty{2}{\volt} and a \qty{330}{\ohm} resistor, the current is about
-$(\qty{3.3}{\volt} - \qty{2}{\volt}) / \qty{330}{\ohm} \approx \qty{4}{\milli\ampere}$,
-well below the limit of a GPIO pin. \todo{adapt to the resistor values used}
+of about \qty{2}{\volt} and a \qty{220}{\ohm} resistor, the current is about
+$(\qty{3.3}{\volt} - \qty{2}{\volt}) / \qty{220}{\ohm} \approx \qty{6}{\milli\ampere}$,
+well below the limit of a GPIO pin.
 
-\todo{circuit diagram, e.g.\ made with Fritzing}
+\paragraph{Buzzer.} The buzzer is an active buzzer: it contains its own
+oscillator and sounds as soon as a voltage is applied. The program therefore
+only switches GPIO~19 on and off and needs no PWM signal.
 
-\subsection{Mechanical Setup}
-All components are mounted on one breadboard, which is connected to the
-Raspberry Pi with a ribbon cable and a T-cobbler (\cref{fig:prototype}). The
-sensor points away from the breadboard towards the obstacle.
+\Cref{fig:circuit} shows the complete circuit. All three sensor channels are
+built in the same way and only differ in their GPIO pins.
 
 \begin{figure}[htbp]
   \centering
-  \includegraphics[width=0.45\textwidth]{prototype_breadboard}
-  \caption{Prototype on the breadboard with the ultrasonic sensor, the three LEDs
-           and the T-cobbler. \todo{replace with a photo of the final setup including the buzzer}}
+  \begin{circuitikz}[european, font=\footnotesize, scale=0.82, transform shape]
+    % ---------- one HC-SR04 channel ----------
+    % #1: y of the VCC pin, #2: name, #3: TRIG label, #4: ECHO label
+    \newcommand{\sensorchannel}[4]{%
+      \draw[fill=blue!6] (7.6,#1+0.35) rectangle (10.6,#1-2.45);
+      \node[align=center] at (9.65,#1-1.05) {HC-SR04\\[1pt]\textbf{#2}};
+      \foreach \pin/\dy in {VCC/0, TRIG/0.7, ECHO/1.4, GND/2.1}
+        \node[right, font=\scriptsize] at (7.6,#1-\dy) {\pin};
+      % VCC to 5 V
+      \draw (7.6,#1) -- (6.9,#1) node[left] {\qty{5}{\volt} (pin 2/4)};
+      % TRIG directly to the GPIO
+      \draw (7.6,#1-0.7) -- (2.6,#1-0.7) node[left] {#3};
+      % ECHO through the voltage divider
+      \draw (7.6,#1-1.4) to[R, l_=\qty{1}{\kilo\ohm}, -*] (4.6,#1-1.4)
+            -- (2.6,#1-1.4) node[left] {#4};
+      \draw (4.6,#1-1.4) to[R, l=\qty{2}{\kilo\ohm}] (4.6,#1-3.1) node[ground] {};
+      % GND
+      \draw (7.6,#1-2.1) -- (7.0,#1-2.1) -- (7.0,#1-2.6) node[ground] {};
+    }
+    \sensorchannel{0}{rear}{GPIO 23 (pin 16)}{GPIO 24 (pin 18)}
+    \sensorchannel{-4.1}{left}{GPIO 5 (pin 29)}{GPIO 6 (pin 31)}
+    \sensorchannel{-8.2}{right}{GPIO 12 (pin 32)}{GPIO 13 (pin 33)}
+
+    % ---------- LEDs and buzzer ----------
+    \foreach \y/\gpio/\col/\name in {0/17 (pin 11)/green/green,
+                                    -1.6/27 (pin 13)/yellow!90!black/yellow,
+                                    -3.2/22 (pin 15)/red/red} {
+      \draw (14.0,\y) node[left] {GPIO \gpio}
+            to[R, l=\qty{220}{\ohm}] (16.2,\y)
+            to[leDo, l=\name, color=\col] (18.0,\y)
+            -- (18.4,\y) -- (18.4,\y-0.5) node[ground] {};
+    }
+    \draw (14.0,-5.2) node[left] {GPIO 19 (pin 35)}
+          to[buzzer, l=active buzzer] (18.0,-5.2)
+          -- (18.4,-5.2) -- (18.4,-5.7) node[ground] {};
+
+    \node[draw, dashed, align=left, anchor=north west, inner sep=6pt, font=\scriptsize]
+      at (12.0,-7.4)
+      {All grounds connect to a GND pin of the\\
+       Raspberry Pi (e.g.\ pin 6, 30, 34 or 39).\\
+       The sensors get \qty{5}{\volt} from pin 2 or 4.\\
+       The dividers reduce ECHO from \qty{5}{\volt}\\
+       to about \qty{3.3}{\volt} for the GPIO inputs.};
+  \end{circuitikz}
+  \caption{Circuit diagram. Left: the three ultrasonic sensors, each with a
+           voltage divider on its ECHO line. Right: the LEDs with their series
+           resistors and the active buzzer. GPIO numbers follow the BCM
+           numbering; the physical pin is given in brackets.}
+  \label{fig:circuit}
+\end{figure}
+
+\subsection{Mechanical Setup}
+The LEDs, the resistors and the buzzer are mounted on one breadboard, which is
+connected to the Raspberry Pi with a ribbon cable and a T-cobbler
+(\cref{fig:prototype}). The three sensors sit on a housing that represents the
+rear of the car: one sensor points backwards and one to each side, as they
+would be mounted on a car. They are connected to the breadboard with jumper
+wires.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.42\textwidth]{prototype_final}
+  \caption{Final prototype. Top: the housing with the rear sensor and the two
+           side sensors. Bottom: the breadboard with the LEDs (here green), the
+           voltage dividers, the buzzer and the T-cobbler.}
   \label{fig:prototype}
 \end{figure}
 
@@ -336,25 +416,28 @@ are collected in \texttt{config.py}, so they can be changed in one place.
     \midrule
     \texttt{config.py}    & Pins, thresholds, timing, MQTT broker and topics \\
     \texttt{hardware.py}  & Pin setup and cleanup; selects real or simulated GPIO \\
-    \texttt{sensor.py}    & Distance measurement with the ultrasonic sensor \\
+    \texttt{sensor.py}    & Distance measurement with the ultrasonic sensors and median filter \\
+    \texttt{parking.py}   & Parking check from the three distances \\
     \texttt{leds.py}      & Warning level and LEDs \\
     \texttt{buzzer.py}    & Beep rhythm of the buzzer in a background thread \\
     \texttt{mqtt\_link.py} & MQTT client on the Raspberry Pi: publishes the status, receives settings \\
     \texttt{settings.py}  & Checks and applies settings that arrive over the network \\
-    \texttt{main.py}      & Main loop: measure, show the warning, publish \\
+    \texttt{main.py}      & Main loop: measure, show the warning, check the parking, publish \\
     \texttt{dashboard.py} & Flask web server: MQTT subscriber, REST API and web page \\
-    \texttt{fake\_gpio.py} & Simulated GPIO and sensor for tests without a Raspberry Pi \\
-    \texttt{check\_*.py}  & Small test programs for the LEDs, the sensor and the buzzer \\
+    \texttt{fake\_gpio.py} & Simulated GPIO and sensors for tests without a Raspberry Pi \\
+    \texttt{check\_*.py}  & Small test programs for the LEDs, the sensors and the buzzer \\
     \bottomrule
   \end{tabularx}
 \end{table}
 
-The main loop in \texttt{main.py} repeats four steps: it measures the distance,
-determines the warning level, updates the LEDs and the buzzer, and publishes the
-result over MQTT.
+The main loop in \texttt{main.py} repeats five steps: it measures the
+distances, updates the LEDs from the rear distance, updates the buzzer from the
+smallest of the three distances, checks whether the car is parked, and publishes the result over
+MQTT.
 
 \paragraph{Error handling.} An invalid measurement does not stop the program; it
-is reported as \enquote{no valid reading}, all LEDs switch off and the buzzer is
+is reported as \enquote{no valid reading}. Without a valid rear distance all
+LEDs switch off, and without a valid distance from any sensor the buzzer is
 silent. If the MQTT broker cannot be reached, the indicator keeps working
 locally, and the MQTT client keeps trying to reconnect in the background.
 Settings from the network are checked before they are applied
@@ -362,9 +445,11 @@ Settings from the network are checked before they are applied
 switches off all outputs and releases the GPIO pins.
 
 \paragraph{Simulation mode.} With the option \texttt{--simulate}, the module
-\texttt{fake\_gpio.py} replaces the GPIO library. It imitates the sensor with an
-obstacle that moves between \qty{4}{\centi\metre} and \qty{60}{\centi\metre}
-and sometimes gives no echo. This allowed us to develop and test the warning
+\texttt{fake\_gpio.py} replaces the GPIO library. It imitates a car that
+reverses into a parking space: the rear distance moves between
+\qty{4}{\centi\metre} and \qty{60}{\centi\metre} and sometimes gives no echo,
+and inside the parking space the car sways between the obstacles on its left
+and right. This allowed us to develop and test the warning
 logic, the MQTT communication and the dashboard on a laptop.
 
 \subsection{Distance Measurement}
@@ -380,38 +465,66 @@ The factor $\frac{1}{2}$ accounts for the way to the obstacle and back.
 
 A single reading is valid if the echo starts and ends within
 \qty{50}{\milli\second} and the distance lies between \qty{2}{\centi\metre} and
-\qty{400}{\centi\metre}, the range of the sensor. To suppress outliers, each
-measurement consists of three readings with a pause of \qty{60}{\milli\second}
-in between, so that old echoes fade away. The median of the valid readings is
-used. If most readings are invalid, the whole measurement is invalid
-(\cref{lst:measurement}). One measurement takes about \qty{0.2}{\second}, which
-gives about five updates per second.
+\qty{400}{\centi\metre}, the range of the sensor.
 
-\begin{lstlisting}[caption={Median of several readings (\texttt{sensor.py}).},label={lst:measurement}]
-def read_distance():
-    """Return the median of several pings in cm, or None if most are invalid."""
-    readings = []
-    for _ in range(config.READINGS_PER_MEASUREMENT):
-        distance = read_once()
-        if distance is not None:
-            readings.append(distance)
+\paragraph{One sensor at a time.} The three sensors use the same frequency, so a
+sensor could receive the echo of another one and report a wrong distance.
+Therefore they never measure at the same time. The program triggers one sensor,
+waits until its echo has ended, and then pauses for \qty{60}{\milli\second}
+before the next sensor is triggered. In this time, sound travels about
+\qty{20}{\metre}, so old echoes have faded away. The rear sensor controls the
+LEDs and is read in every round, while the left and right sensors take
+turns: rear, left, rear, right, and so on (\cref{lst:measurement}). The rear
+distance is thus updated about six times per second, each side distance about
+three times per second.
+
+\paragraph{Median filter.} To suppress outliers, each sensor keeps its last
+three readings, and the median of the valid ones is used. If most of the last
+readings are invalid, the distance counts as unknown. For the rear sensor this
+switches off the LEDs; for a side sensor it means that no obstacle is in range.
+
+\begin{lstlisting}[caption={Measuring one sensor after the other (\texttt{main.py}) and the median filter (\texttt{sensor.py}).},label={lst:measurement}]
+def measure(smoothers, names):
+    """Ping the sensors one after the other, so their echoes do not interfere."""
+    for name in names:
+        smoothers[name].add(sensor.read_once(name))
         time.sleep(config.PAUSE_BETWEEN_PINGS_S)
 
-    if len(readings) <= config.READINGS_PER_MEASUREMENT // 2:
-        return None
-    return statistics.median(readings)
+# in the main loop: the rear sensor in every round, the sides take turns
+measure(smoothers, ("rear", next(next_side)))
+
+class Smoother:
+    def value(self):
+        """The median in cm, or None if most of the last readings were not valid."""
+        valid = [d for d in self._readings if d is not None]
+        if len(valid) <= len(self._readings) // 2:
+            return None
+        return statistics.median(valid)
 \end{lstlisting}
 
 \subsection{Warning Logic}
 \label{sec:warning}
-The distance determines the warning level. With the default thresholds, the level
-is red below \qty{10}{\centi\metre}, yellow below \qty{30}{\centi\metre} and
-green otherwise. Only the LED of the current level is on. Without a valid
-reading, all LEDs are off. Both thresholds can be changed from the dashboard.
+With the default thresholds, the warning level is red below
+\qty{10}{\centi\metre}, yellow below \qty{30}{\centi\metre} and green otherwise.
+Both thresholds can be changed from the dashboard.
+
+The LEDs show the level of the rear distance. Only the LED of the current level
+is on; without a valid rear reading, all LEDs are off.
+
+The buzzer uses the same thresholds, but applies them to the smallest of the
+three distances (\cref{lst:buzzer}). It therefore also warns when the car comes
+too close to an obstacle on its left or right side, even if the space behind
+it is still free.
+
+\begin{lstlisting}[caption={The buzzer follows the closest obstacle (\texttt{main.py}).},label={lst:buzzer}]
+closest = min((d for d in distances.values() if d is not None), default=None)
+buzzer.update(closest, leds.warning_level(closest))
+\end{lstlisting}
 
 The buzzer behaves as follows:
 \begin{itemize}
-  \item It is silent in the green zone and when there is no valid reading.
+  \item It is silent in the green zone and when none of the sensors has a valid
+        reading.
   \item In the yellow zone it beeps for \qty{80}{\milli\second}, and the time
         between two beeps decreases with the distance.
   \item In the red zone it sounds continuously.
@@ -430,9 +543,36 @@ $d_\text{yellow}$.
 The buzzer runs in its own thread. The main loop only passes the latest
 distance; the thread produces the beeps. This keeps the rhythm steady while the
 main loop waits for echoes. When the obstacle comes closer during a pause, the
-pause ends early, so the rhythm reacts at once. The code supports an active
-buzzer, which is switched on and off directly, and a passive buzzer, which
-receives a \qty{2}{\kilo\hertz} PWM signal.
+pause ends early, so the rhythm reacts at once. Our prototype uses an active
+buzzer, which is switched on and off directly. The code also supports a passive
+buzzer, which receives a \qty{2}{\kilo\hertz} PWM signal; this is chosen with
+one setting in \texttt{config.py}.
+
+\subsection{Parking Check}
+\label{sec:parking}
+The module \texttt{parking.py} decides from the three distances whether the car
+is parked. The car counts as parked when its rear is closer than
+\qty{20}{\centi\metre} to the obstacle behind it. In addition, the check returns
+hints that tell the driver what is still wrong (\cref{tab:hints}). A side
+distance below \qty{5}{\centi\metre} counts as too close. A side sensor without
+a valid reading means that nothing is in range on this side, so it does not
+produce a hint. Both limits are set in \texttt{config.py}.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Hints of the parking check.}
+  \label{tab:hints}
+  \begin{tabularx}{\textwidth}{@{}l X@{}}
+    \toprule
+    Hint & Condition \\
+    \midrule
+    \texttt{reverse\_further} & Rear distance \qty{20}{\centi\metre} or more \\
+    \texttt{too\_close\_rear} & Rear distance below the red threshold \\
+    \texttt{too\_close\_left}, \texttt{too\_close\_right} & Side distance below \qty{5}{\centi\metre} \\
+    \texttt{no\_rear\_reading} & The rear sensor has no valid reading \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
 
 \subsection{Communication}
 \label{sec:communication}
@@ -461,23 +601,26 @@ own Mosquitto broker~\cite{mosquitto} on the Raspberry Pi with one setting.
     \toprule
     Topic & Direction & QoS & Retained & Content \\
     \midrule
-    \texttt{.../status}   & Pi $\to$ dashboard & 0 & no  & Distance, level and active settings (JSON), after every measurement \\
+    \texttt{.../status}   & Pi $\to$ dashboard & 0 & no  & Three distances, level, parking check and active settings (JSON), after every measurement \\
     \texttt{.../settings} & dashboard $\to$ Pi & 1 & yes & Thresholds and buzzer on/off (JSON) \\
     \texttt{.../online}   & Pi $\to$ dashboard & 1 & yes & \texttt{1} while the Pi runs, \texttt{0} when it stops \\
     \bottomrule
   \end{tabularx}
 \end{table}
 
-A status message looks as follows:
+A status message looks as follows. The field \texttt{distance\_cm} is the
+rear distance; a missing reading is sent as \texttt{null}.
 \begin{lstlisting}[language=json,numbers=none,caption={Example of a status message.},label={lst:status}]
-{"time": 1764165770.2, "distance_cm": 23.4, "level": "yellow",
+{"time": 1764778212.4, "distance_cm": 18.3, "left_cm": 15.0,
+ "right_cm": 5.5, "level": "yellow", "parked": true, "hints": [],
+ "parked_below_cm": 20, "side_min_cm": 5,
  "red_below_cm": 10, "yellow_below_cm": 30, "buzzer": true}
 \end{lstlisting}
 
 The choice of the MQTT options follows the importance of the messages:
 \begin{itemize}
   \item \textbf{QoS 0 for the status.} A new status follows about
-        \qty{0.2}{\second} later, so a lost message does not matter, and QoS~0
+        \qty{0.15}{\second} later, so a lost message does not matter, and QoS~0
         causes the least traffic.
   \item \textbf{QoS 1 and retained for the settings.} A change of the settings
         must arrive. Because the message is retained, the broker stores it and
@@ -510,7 +653,7 @@ is exchanged as JSON.
     Method & URL & Function \\
     \midrule
     \texttt{GET} & \texttt{/}              & Web page of the dashboard \\
-    \texttt{GET} & \texttt{/api/status}    & Latest distance and level, whether the Pi is online \\
+    \texttt{GET} & \texttt{/api/status}    & Latest three distances, level, parking check, whether the Pi is online \\
     \texttt{GET} & \texttt{/api/settings}  & Active thresholds and buzzer state \\
     \texttt{PUT} & \texttt{/api/settings}  & Changes the settings; answers \texttt{202} if accepted, \texttt{400} with a reason if invalid, \texttt{503} without a broker connection \\
     \bottomrule
@@ -519,15 +662,17 @@ is exchanged as JSON.
 
 \subsection{Web Interface}
 \label{sec:webinterface}
-The dashboard is built with the Flask web framework~\cite{flask}. It shows a
-parking bay seen from above (\cref{fig:dashboard}). The car moves towards the
-wall as the measured distance decreases, and the red and yellow zones are drawn
-according to the current thresholds. The page also shows:
+The dashboard is built with the Flask web framework~\cite{flask}. We kept the
+web page deliberately simple: it uses plain HTML with a few lines of CSS and
+JavaScript (\cref{fig:dashboard}). It contains:
 \begin{itemize}
-  \item the distance in centimetres and the warning level in its colour,
   \item whether the Raspberry Pi and the MQTT broker are connected,
-  \item sound waves at the sensor that follow the beep rhythm while the buzzer
-        is on, and brake lights that light up in the red zone,
+  \item a table with the rear, left and right distance, the warning level,
+        whether the car is parked, and the hints of the parking check,
+  \item a view from above: the car is drawn as a rectangle in the colour of the
+        warning level and moves towards the wall as the rear distance decreases;
+        grey bars show the obstacles seen by the side sensors, and a dashed line
+        marks the distance below which the car counts as parked,
   \item a form to change both thresholds and to switch the buzzer on or off.
 \end{itemize}
 The page requests \texttt{/api/status} every \qty{250}{\milli\second} and updates
@@ -536,10 +681,22 @@ itself without reloading. If no status message has arrived for
 
 \begin{figure}[htbp]
   \centering
-  \includegraphics[width=\textwidth]{dashboard}
-  \caption{Web dashboard during a test in simulation mode. The obstacle is in the
-           yellow zone at \qty{23.6}{\centi\metre}, and the buzzer is beeping.
-           \todo{replace with a screenshot from the real prototype}}
+  \begin{subfigure}[t]{0.47\textwidth}
+    \centering
+    \includegraphics[height=7.5cm]{dashboard_real_green}
+    \caption{No obstacle close behind: rear \qty{167.4}{\centi\metre},
+             level green, not parked.}
+    \label{fig:dashboard-green}
+  \end{subfigure}\hfill
+  \begin{subfigure}[t]{0.47\textwidth}
+    \centering
+    \includegraphics[height=7.5cm]{dashboard_real_red}
+    \caption{Obstacle close behind: rear \qty{7.9}{\centi\metre}, level red,
+             parked, hint \enquote{too close behind}.}
+    \label{fig:dashboard-red}
+  \end{subfigure}
+  \caption{Web dashboard of the real prototype, running on the Raspberry Pi
+           (photographed from the screen during the system test).}
   \label{fig:dashboard}
 \end{figure}
 
@@ -567,6 +724,16 @@ verified:
         threshold, was rejected with \texttt{400} and an explanation.
   \item \textbf{Offline detection.} After the Raspberry Pi program was stopped,
         the dashboard reported the device as offline.
+  \item \textbf{One sensor at a time.} Every simulated ping was logged with its
+        start and end time. In \qty{3}{\second} there were 34 pings in the order
+        rear, left, rear, right. No two pings overlapped, and between two pings
+        there were always at least \qty{60}{\milli\second} without measurement.
+  \item \textbf{Parking check.} The function was tested with fixed distances,
+        for example \qty{19.9}{\centi\metre} at the rear (parked, no hint),
+        \qty{20}{\centi\metre} (not parked, \texttt{reverse\_further}) and a
+        side distance of \qty{4.9}{\centi\metre} (\texttt{too\_close\_left}).
+        In the complete simulation, the dashboard showed the car as parked
+        whenever the rear distance was below \qty{20}{\centi\metre}.
   \item \textbf{Beep rhythm.} At \qty{20}{\centi\metre}, \cref{eq:beep} gives
         $T = \qty{0.475}{\second}$. The recorded switching times of the buzzer
         pin showed beeps every \qty{0.48}{\second}.
@@ -575,50 +742,73 @@ verified:
 \subsection{Component Tests}
 Each part was first tested on its own with a small program:
 \texttt{check\_leds.py} switches on each LED for one second,
-\texttt{check\_sensor.py} prints single distance readings, and
+\texttt{check\_sensor.py} prints single readings of all sensors or of one
+chosen sensor (for example \texttt{python3 check\_sensor.py left}), and
 \texttt{check\_buzzer.py} plays beeps that get faster, followed by a continuous
-tone. Problems found in these tests are described in \cref{sec:discussion}.
-
-\todo{confirm that all three checks pass on the final setup}
+tone. The sensors were connected and tested one by one: first the rear
+sensor, then the left and finally the right sensor. In the final setup, all
+three sensors, the LEDs and the buzzer passed these tests on the Raspberry Pi.
+Problems found in these tests are described in \cref{sec:discussion}.
 
 \subsection{Sensor Accuracy}
-The readings of the sensor are compared with a tape measure at several distances
-(\cref{tab:accuracy}). An obstacle with a flat, hard surface, such as a book, is
-placed in front of the sensor, and the median of ten measurements is noted.
-
-\todo{carry out the measurement and fill in the table}
-
-\begin{table}[htbp]
-  \centering
-  \caption{Measured distance compared with the reference distance.}
-  \label{tab:accuracy}
-  \begin{tabular}{@{}ccc@{}}
-    \toprule
-    Reference (\unit{\centi\metre}) & Measured (\unit{\centi\metre}) & Error (\unit{\centi\metre}) \\
-    \midrule
-    5   & --- & --- \\
-    10  & --- & --- \\
-    20  & --- & --- \\
-    30  & --- & --- \\
-    50  & --- & --- \\
-    100 & --- & --- \\
-    \bottomrule
-  \end{tabular}
-\end{table}
+\label{sec:accuracy}
+A systematic comparison of the readings with a tape measure was not carried out
+within the project time. In the system test, the readings followed the movement
+of the obstacle plausibly: a notebook close to the rear sensor gave
+\qty{7.9}{\centi\metre}, and the free space behind the setup gave about
+\qty{167}{\centi\metre} (\cref{fig:dashboard}). Whether the goal of an error
+below \qty{1}{\centi\metre} is reached therefore remains open. A suitable test
+would place a flat, hard obstacle at 5, 10, 20, 30, 50 and
+\qty{100}{\centi\metre}, measured with a tape measure, and compare the median of
+ten readings with this reference.
 
 \subsection{System Test}
 Finally, the complete system runs on the Raspberry Pi with the dashboard open in
 a browser. This test verifies that the LEDs, the buzzer and the dashboard follow
-an obstacle that moves towards the sensor, that a threshold changed in the
+an obstacle that moves towards the rear sensor, that an obstacle in front of a
+side sensor changes this side on the dashboard and makes the buzzer beep without
+changing the LEDs, that the dashboard shows
+the car as parked below \qty{20}{\centi\metre}, that a threshold changed in the
 browser changes the warning on the prototype, and that the dashboard shows the
 device as offline when the Raspberry Pi is disconnected.
 
-\todo{results, including the delay between a movement and the update on the dashboard}
+The system test was recorded on video on 10 December 2026. Because the
+university network blocked the public broker, Mosquitto ran on the Raspberry Pi
+itself, and the dashboard was opened in a browser on the Raspberry Pi
+(\texttt{http://127.0.0.1:5001}). A notebook was used as the obstacle and moved
+towards the rear sensor and away again. The LEDs followed the movement: yellow
+while the notebook approached, red when it was close, and green again after it
+was taken away.
+
+The dashboard showed the Raspberry Pi as online during the whole test and
+followed the same movement (\cref{fig:dashboard}). Without an obstacle close
+behind, it showed a rear distance of about \qty{167}{\centi\metre}, the level
+green and the hint \enquote{reverse further} (\cref{fig:dashboard-green}). With
+the notebook close to the rear sensor, it showed \qty{7.9}{\centi\metre}, drew
+the car in red below the parking line and reported it as parked but too close
+behind (\cref{fig:dashboard-red}). The side distances were shown at the same
+time, for example \qty{17.1}{\centi\metre} on the right in
+\cref{fig:dashboard-green}.
+
+The remaining checks were carried out with the same setup and passed: an
+obstacle in front of a side sensor changed this side on the dashboard and made
+the buzzer beep while the LEDs kept showing the rear distance; a threshold
+changed in the browser changed the warning on the prototype; and after
+\texttt{main.py} was stopped, the dashboard showed the device as offline.
+
+The delay between a movement and the update on the dashboard was not measured
+with a timer. From the timing of the program it is below about
+\qty{0.4}{\second}: a new status is published about every \qty{0.15}{\second},
+and the page requests it every \qty{250}{\milli\second}.
 
 \subsection{Planned Demonstration}
-We will slowly move an obstacle towards the sensor. The LEDs change from green
-to yellow to red, the buzzer beeps faster and finally continuously, and the car
-on the dashboard drives towards the wall. We will then leave the obstacle in
+We will slowly move an obstacle towards the rear sensor. The LEDs change from
+green to yellow to red, the buzzer beeps faster and finally continuously, and
+the car on the dashboard drives towards the wall. Below \qty{20}{\centi\metre}
+the dashboard shows the car as parked. We will then hold obstacles next to the
+left and right sensor, which appear as walls beside the car; the buzzer starts
+to beep while the LEDs keep showing the rear distance. We will bring one of
+them closer than \qty{5}{\centi\metre} to show the hint. We will then leave the obstacle in
 place and change the red threshold in the browser to show that the warning on
 the prototype changes immediately. Finally, we will unplug the network or stop
 the program on the Raspberry Pi to show that the dashboard detects the lost
@@ -631,6 +821,10 @@ device through the MQTT last will.
 \paragraph{Problems and solutions.} Several problems occurred during the
 development:
 \begin{itemize}
+  \item \textbf{LEDs bypassed.} In the first setup no LED lit up. Both legs of
+        each LED were plugged into the same row of the breadboard, so the
+        current flowed past the LED. Moving one leg and the ground wire to the
+        next row solved the problem.
   \item \textbf{Red LED.} In an early test the red LED did not light up because
         it was missing on the breadboard. Testing each LED on its own with
         \texttt{check\_leds.py} made the error easy to find.
@@ -641,7 +835,8 @@ development:
         voltage. We moved the buzzer to a free area and connected it to GPIO~19.
   \item \textbf{5\,V on the ECHO pin.} The sensor outputs \qty{5}{\volt}, which
         could damage the Raspberry Pi. The voltage divider in
-        \cref{eq:divider} solves this.
+        \cref{eq:divider} solves this. With three sensors, each ECHO line needs
+        its own divider, which we had to add for the two side sensors.
   \item \textbf{Library version.} The package manager of Raspberry Pi OS installs
         version~1.6 of the Paho MQTT client, but our code uses the interface of
         version~2. We therefore install the libraries in a virtual environment,
@@ -654,9 +849,18 @@ development:
 
 \paragraph{Limitations.}
 \begin{itemize}
-  \item One sensor only covers a narrow cone directly in front of it. Obstacles
-        at the side, thin posts and soft surfaces that absorb sound may not be
-        detected.
+  \item Each sensor only covers a narrow cone. Obstacles at the corners of the
+        car, thin posts and soft surfaces that absorb sound may not be detected.
+  \item A side sensor without a reading is treated as \enquote{nothing in range}.
+        A broken or disconnected side sensor therefore looks like free space.
+  \item The buzzer uses the same thresholds for all three directions. In a narrow
+        parking space, where the side walls are closer than
+        \qty{30}{\centi\metre}, it therefore beeps even when the car is in the
+        right place. The buzzer alone also does not tell the driver from which
+        side the obstacle comes; the LEDs and the dashboard are needed for this.
+  \item Because the sensors measure one after the other, a side distance is only
+        updated about three times per second. This is enough for parking, but
+        not for fast movements.
   \item The speed of sound depends on the air temperature. The code assumes
         \qty{20}{\celsius}; at \qty{0}{\celsius} the distance would be about
         \qty{3.5}{\percent} too large.
@@ -668,26 +872,51 @@ development:
         and cause less traffic.
 \end{itemize}
 
-\todo{interpretation of the accuracy and system test results}
+\paragraph{Interpretation of the results.} The system test shows that the
+complete chain works on the real hardware: the three sensors, the LEDs, the
+buzzer, the MQTT communication over a local broker and the dashboard. The
+software tests in simulation confirm the timing: the sensors never measure at
+the same time, and the beep rhythm matches \cref{eq:beep}. Two results are only
+estimated or still open. The accuracy of the sensors was not measured against a
+reference (\cref{sec:accuracy}), and the delay of the dashboard was derived
+from the timing of the program instead of being measured. Filming the
+LEDs and the screen at the same time would allow measuring this delay
+directly.
 
 % ==================== 7 Conclusion ====================
 \section{Conclusion and Future Work}
 \label{sec:conclusion}
-We built a parking distance indicator that warns the user with three LEDs and a
-buzzer and sends every measurement over MQTT to a web dashboard. The dashboard
-shows a live view of the parking situation and lets the user change the
-thresholds and the buzzer from any browser. The prototype meets all course
+We built a parking distance indicator with three ultrasonic sensors. The rear
+sensor warns the user with three LEDs, the buzzer warns about the closest
+obstacle in any of the three directions, and all three distances are sent over
+MQTT to a web dashboard. The dashboard shows the car from above,
+whether it is parked and how much space is left on each side, and it lets the
+user change the thresholds and the buzzer from any browser. The prototype meets all course
 requirements: it runs on a Raspberry Pi, uses a sensor and actuators,
 communicates over MQTT and HTTP, offers a web user interface and is programmed
 in Python~3.
 
-\todo{state which goals from the objectives were reached, based on the results}
+Compared with the goals in \cref{sec:introduction}:
+\begin{itemize}
+  \item \textbf{Reached:} the LEDs and the buzzer react to a new rear distance
+        about six times per second; settings changed in the browser take effect
+        on the Raspberry Pi; the dashboard detects a stopped Raspberry Pi within
+        \qty{3}{\second}; and the three sensors never measure at the same time.
+  \item \textbf{Estimated, not measured:} the dashboard shows a new measurement
+        within about \qty{0.4}{\second}, below the goal of \qty{0.5}{\second}.
+        The time until a setting takes effect was not measured either.
+  \item \textbf{Open:} an error below \qty{1}{\centi\metre} between
+        \qty{5}{\centi\metre} and \qty{100}{\centi\metre} could not be confirmed,
+        because no reference measurement was made.
+\end{itemize}
 
 Possible extensions are:
 \begin{itemize}
-  \item \textbf{Several sensors.} Two more sensors at the left and right rear
-        corners would cover the full width of the car. The dashboard could show
-        each zone separately.
+  \item \textbf{Corner sensors.} Two more sensors at the rear corners would
+        cover the blind spots between the rear and the side sensors.
+  \item \textbf{Separate side warnings.} The sides could get their own, smaller
+        thresholds and a different tone, so the driver hears from which side
+        an obstacle comes.
   \item \textbf{Temperature compensation.} A temperature sensor such as the
         Si7021 could correct the speed of sound,
         $c \approx (331.3 + 0.606\,\vartheta/\unit{\celsius})\,\unit{\metre\per\second}$.
