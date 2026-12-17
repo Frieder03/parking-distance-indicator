@@ -86,5 +86,8 @@ class PWM:
     def ChangeDutyCycle(self, duty_cycle):   # same name as in RPi.GPIO
         self.duty_cycle = duty_cycle
 
+    def ChangeFrequency(self, frequency_hz):   # same name as in RPi.GPIO
+        self.frequency_hz = frequency_hz
+
     def stop(self):
         self.duty_cycle = 0

@@ -128,7 +128,7 @@ python3 main.py --offline    # without MQTT
 | `leds.py`         | Warning levels and LEDs                        |
 | `buzzer.py`       | Beep rhythm for the buzzer (background thread) |
 | `main.py`         | Main program                                   |
-| `main_all.py`     | Main program, LEDs show the closest obstacle on any side |
+| `main_all.py`     | Main program, LEDs show the closest obstacle on any side; plays "Jingle Bells" when all three sensors are red |
 | `mqtt_link.py`    | MQTT on the Pi: sends status, gets settings    |
 | `settings.py`     | Checks and applies remote settings             |
 | `dashboard.py`    | Flask web dashboard and REST API               |

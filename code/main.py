@@ -19,7 +19,7 @@ import leds
 import parking
 import sensor
 import settings
-from buzzer import Buzzer
+from buzzer import JINGLE_BELLS, Buzzer
 
 
 def connect_mqtt(buzzer):
@@ -55,9 +55,19 @@ def text(distance_cm):
     return "   -    " if distance_cm is None else f"{distance_cm:5.1f} cm"
 
 
-def main(leds_follow_closest=False):
-    """Run the indicator. With leds_follow_closest=True the LEDs show the closest
-    obstacle of all three sensors instead of only the rear one (see main_all.py)."""
+def all_red(distances):
+    """True if all three sensors see an obstacle in the red zone."""
+    return all(d is not None and d < config.RED_BELOW_CM for d in distances.values())
+
+
+def main(leds_follow_closest=False, song_when_all_red=False):
+    """Run the indicator (main_all.py switches on both options).
+
+    leds_follow_closest: the LEDs show the closest obstacle of all three sensors
+    instead of only the rear one.
+    song_when_all_red: the buzzer plays "Jingle Bells" while all three sensors
+    are in the red zone.
+    """
     hardware.setup()
     buzzer = Buzzer()
     link = connect_mqtt(buzzer)
@@ -79,6 +89,11 @@ def main(leds_follow_closest=False):
 
             # The buzzer beeps for the closest obstacle, whichever side it is on.
             buzzer.update(closest, leds.warning_level(closest))
+            song = song_when_all_red and all_red(distances)
+            if song:
+                buzzer.play_song(JINGLE_BELLS)
+            else:
+                buzzer.stop_song()
 
             state = parking.check(rear, distances["left"], distances["right"])
             if link is not None:
@@ -88,7 +103,7 @@ def main(leds_follow_closest=False):
             parked = "PARKED" if state["parked"] else ""
             print(f"rear {text(rear)}  left {text(distances['left'])}  "
                   f"right {text(distances['right'])}  {level or '-':6} {parked:6} "
-                  f"{' '.join(state['hints'])}")
+                  f"{' '.join(state['hints'])}{'  ~ Jingle Bells ~' if song else ''}")
     except KeyboardInterrupt:
         print("\nStopped.")
     finally:
