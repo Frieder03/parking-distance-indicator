@@ -27,7 +27,7 @@ Slides: `final_presentation.pdf` in this folder.
 
 ## 5. Problems we had
 
-[Felix · about 35 s] Not everything worked at once. At first no LED lit up, because both legs were in the same row of the breadboard, so the current went past the LED. The sensors send 5 volts on their echo pin, but the Raspberry Pi only takes 3.3 volts, so every sensor got a voltage divider with two resistors. And the university Wi-Fi blocked the public MQTT broker, so we run our own broker on the Pi. Now Jarno explains how the measuring works.
+[Felix · about 35 s] Not everything worked at once. At first no LED lit up, because both legs were in the same row of the breadboard, so the current went past the LED. The sensors send 5 volts on their echo pin, but the Raspberry Pi only takes 3.3 volts, so every sensor got a voltage divider with two resistors. And the university Wi-Fi blocked the public MQTT broker, so we connect the Raspberry Pi over mobile data instead. Now Jarno explains how the measuring works.
 
 ## 6. How the sensor measures
 
