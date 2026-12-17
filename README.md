@@ -21,6 +21,7 @@ Pi (main.py) --MQTT--> broker --MQTT--> dashboard.py (Flask) --HTTP/REST--> brow
 |--------|---------|
 | [`code/`](code/) | Python program for the Raspberry Pi and the web dashboard. Wiring, installation and usage: [`code/README.md`](code/README.md) |
 | [`report/`](report/) | Project report in LaTeX (`main.tex`), figures and the compiled [`main.pdf`](report/main.pdf) |
+| [`presentation/`](presentation/) | Final presentation as PDF and the speaker notes |
 | [`docs/`](docs/) | Project guidelines of the course and photos of the prototype |
 
 ## Quick start on the Raspberry Pi
