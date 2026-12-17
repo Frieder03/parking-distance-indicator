@@ -137,4 +137,5 @@ python3 main.py --offline    # without MQTT
 | `check_leds.py`   | LED wiring check                               |
 | `check_sensor.py` | Sensor check (all or single sensors)           |
 | `check_buzzer.py` | Buzzer check                                   |
+| `christmas_song.py` | Plays "Jingle Bells" on the buzzer (stand-alone) |
 | `fake_gpio.py`    | Simulated GPIO                                 |
