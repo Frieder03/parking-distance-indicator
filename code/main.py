@@ -55,7 +55,9 @@ def text(distance_cm):
     return "   -    " if distance_cm is None else f"{distance_cm:5.1f} cm"
 
 
-def main():
+def main(leds_follow_closest=False):
+    """Run the indicator. With leds_follow_closest=True the LEDs show the closest
+    obstacle of all three sensors instead of only the rear one (see main_all.py)."""
     hardware.setup()
     buzzer = Buzzer()
     link = connect_mqtt(buzzer)
@@ -69,11 +71,13 @@ def main():
             distances = {name: smoother.value() for name, smoother in smoothers.items()}
 
             rear = distances["rear"]
-            level = leds.warning_level(rear)
+            closest = min((d for d in distances.values() if d is not None), default=None)
+
+            # The LEDs show the rear distance, or the closest obstacle in main_all.py.
+            level = leds.warning_level(closest if leds_follow_closest else rear)
             leds.show(level)
 
             # The buzzer beeps for the closest obstacle, whichever side it is on.
-            closest = min((d for d in distances.values() if d is not None), default=None)
             buzzer.update(closest, leds.warning_level(closest))
 
             state = parking.check(rear, distances["left"], distances["right"])

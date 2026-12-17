@@ -65,6 +65,7 @@ python3 check_sensor.py   # step 2: distances of all sensors are printed
 python3 check_sensor.py left   # only one sensor: rear, left or right
 python3 check_buzzer.py   # step 3: beeps get faster, then a continuous tone
 python3 main.py           # step 4: everything together
+python3 main_all.py       # alternative: the LEDs also warn about the side sensors
 ```
 
 If `RPi.GPIO` is missing: `sudo apt install python3-rpi.gpio`.
@@ -127,6 +128,7 @@ python3 main.py --offline    # without MQTT
 | `leds.py`         | Warning levels and LEDs                        |
 | `buzzer.py`       | Beep rhythm for the buzzer (background thread) |
 | `main.py`         | Main program                                   |
+| `main_all.py`     | Main program, LEDs show the closest obstacle on any side |
 | `mqtt_link.py`    | MQTT on the Pi: sends status, gets settings    |
 | `settings.py`     | Checks and applies remote settings             |
 | `dashboard.py`    | Flask web dashboard and REST API               |
